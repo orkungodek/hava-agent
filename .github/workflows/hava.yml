@@ -1,0 +1,37 @@
+name: hava-agent
+
+on:
+  schedule:
+    # GitHub saatleri UTC'dir. TSİ = UTC+3
+    # 02:00 UTC = 05:00 | 09:00 = 12:00 | 12:00 = 15:00 | 15:00 = 18:00 | 19:00 = 22:00
+    - cron: "0 2,9,12,15,19 * * *"
+  workflow_dispatch: {}   # Actions sekmesinden elle çalıştırma
+
+jobs:
+  bildirim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write   # aylık canlı tutma kaydı için
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Hava durumunu çek ve bildirim gönder
+        run: python3 hava_agent.py
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+
+      - name: Aylık canlı tutma (60 gün kuralına karşı)
+        if: always() && github.event_name == 'schedule'
+        run: |
+          GUN=$(TZ=Europe/Istanbul date +%d)
+          SAAT=$(TZ=Europe/Istanbul date +%H)
+          if [ "$GUN" = "01" ] && [ "$SAAT" -lt 9 ]; then
+            TZ=Europe/Istanbul date '+%Y-%m-%d %H:%M' > .github/canli-tut.txt
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .github/canli-tut.txt
+            git commit -m "Aylık canlı tutma kaydı" && git push
+          else
+            echo "Bugün canlı tutma günü değil."
+          fi
