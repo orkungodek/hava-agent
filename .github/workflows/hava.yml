@@ -7,31 +7,39 @@ on:
     - cron: "0 2,9,12,15,19 * * *"
   workflow_dispatch: {}   # Actions sekmesinden elle çalıştırma
 
+concurrency:
+  group: hava-agent
+  cancel-in-progress: false
+
 jobs:
   bildirim:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
-      contents: write   # aylık canlı tutma kaydı için
+      contents: write   # tarihce.json güncellemesi için
     steps:
       - uses: actions/checkout@v4
+
+      # Günde bir kez son 50 yılın arşivine eksik günleri ekler (ilk çalışmada tamamını indirir)
+      - name: Tarihsel veriyi güncelle
+        continue-on-error: true
+        run: python3 tarihce.py
 
       - name: Hava durumunu çek ve bildirim gönder
         run: python3 hava_agent.py
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
 
-      - name: Aylık canlı tutma (60 gün kuralına karşı)
-        if: always() && github.event_name == 'schedule'
+      # Değişiklik varsa repoya kaydeder; bu günlük kayıt repoyu aktif tutar (60 gün kuralı)
+      - name: Tarihsel veriyi repoya kaydet
+        if: always()
         run: |
-          GUN=$(TZ=Europe/Istanbul date +%d)
-          SAAT=$(TZ=Europe/Istanbul date +%H)
-          if [ "$GUN" = "01" ] && [ "$SAAT" -lt 9 ]; then
-            TZ=Europe/Istanbul date '+%Y-%m-%d %H:%M' > .github/canli-tut.txt
+          if [ -f tarihce.json ] && [ -n "$(git status --porcelain tarihce.json)" ]; then
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add .github/canli-tut.txt
-            git commit -m "Aylık canlı tutma kaydı" && git push
+            git add tarihce.json
+            git commit -m "Tarihsel veri güncellemesi"
+            git pull --rebase && git push
           else
-            echo "Bugün canlı tutma günü değil."
+            echo "Kaydedilecek değişiklik yok."
           fi
